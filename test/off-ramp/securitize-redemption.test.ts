@@ -4,6 +4,7 @@ import {
     COLLATERAL_TREASURY,
     deployRedemptionAllowanceProtocol,
     deployRedemptionProtocol,
+    deployRedemptionProtocolWithAssetBurn,
     FIXED_RATE,
     invalidCountryCode1,
     invalidCountryCode2,
@@ -604,6 +605,85 @@ describe('Securitize Redemption Protocol Unit Tests', function () {
                     redemption,
                     'RestrictedCountry',
                 );
+            });
+
+            describe('Single-step burn mode', function () {
+                const setupBurnRedemption = async () => {
+                    const [securitizeWallet, investor] = await hre.ethers.getSigners();
+                    const fixture = await loadFixture(deployRedemptionProtocolWithAssetBurn);
+                    const { redemption, liquidityProvider, dsTokenMock, dsTokenCollateralMock, usdcMock } = fixture;
+                    const externalRedemptionAddress = await fixture.externalRedemptionContractMock.getAddress();
+
+                    await dsTokenMock.mint(investor, ASSET_AMOUNT);
+                    const dsTokenDecimals = await dsTokenMock.decimals();
+                    const collateralToRedeem = (ASSET_AMOUNT * FIXED_RATE) / 10n ** dsTokenDecimals;
+                    await usdcMock.mint(externalRedemptionAddress, collateralToRedeem);
+                    await dsTokenCollateralMock.mint(securitizeWallet, COLLATERAL_TREASURY);
+                    await dsTokenCollateralMock.approve(liquidityProvider, collateralToRedeem);
+                    await dsTokenMock.connect(investor).approve(await redemption.getAddress(), ASSET_AMOUNT);
+
+                    expect(await redemption.assetBurn()).to.equal(true);
+                    expect(await redemption.twoStepTransfer()).to.equal(false);
+
+                    return {
+                        ...fixture,
+                        investor,
+                        recipient: await liquidityProvider.recipient(),
+                        redemptionFromInvestor: redemption.connect(investor),
+                    };
+                };
+
+                it('Should transfer the asset to the recipient and burn it from there', async function () {
+                    const { dsTokenMock, investor, recipient, redemptionFromInvestor } = await setupBurnRedemption();
+                    const recipientBalance = 5n;
+                    await dsTokenMock.mint(recipient, recipientBalance);
+                    const totalSupply = await dsTokenMock.totalSupply();
+
+                    await expect(redemptionFromInvestor.redeem(ASSET_AMOUNT, MIN_OUTPUT_AMOUNT))
+                        .to.emit(dsTokenMock, 'Transfer')
+                        .withArgs(investor.address, recipient, ASSET_AMOUNT)
+                        .and.to.emit(dsTokenMock, 'Transfer')
+                        .withArgs(recipient, hre.ethers.ZeroAddress, ASSET_AMOUNT);
+
+                    expect(await dsTokenMock.balanceOf(investor.address)).to.equal(0n);
+                    expect(await dsTokenMock.balanceOf(recipient)).to.equal(recipientBalance);
+                    expect(await dsTokenMock.totalSupply()).to.equal(totalSupply - ASSET_AMOUNT);
+                });
+
+                it('Should fail if the investor did not approve the off-ramp', async function () {
+                    const { redemption, dsTokenMock, investor, redemptionFromInvestor } = await setupBurnRedemption();
+                    await dsTokenMock.connect(investor).approve(await redemption.getAddress(), 0n);
+
+                    await expect(
+                        redemptionFromInvestor.redeem(ASSET_AMOUNT, MIN_OUTPUT_AMOUNT),
+                    ).revertedWithCustomError(dsTokenMock, 'ERC20InsufficientAllowance');
+                });
+
+                it('Should fail if the redeemed tokens are locked', async function () {
+                    const { dsTokenMock, usdcMock, investor, redemptionFromInvestor } = await setupBurnRedemption();
+                    await dsTokenMock.setLockedTokens(investor.address, ASSET_AMOUNT);
+
+                    await expect(redemptionFromInvestor.redeem(ASSET_AMOUNT, MIN_OUTPUT_AMOUNT))
+                        .revertedWithCustomError(dsTokenMock, 'TokensLocked')
+                        .withArgs(investor.address, ASSET_AMOUNT, 0n);
+
+                    expect(await dsTokenMock.balanceOf(investor.address)).to.equal(ASSET_AMOUNT);
+                    expect(await usdcMock.balanceOf(investor.address)).to.equal(0n);
+                });
+
+                it('Should only redeem the unlocked part of a partially locked balance', async function () {
+                    const { dsTokenMock, investor, redemptionFromInvestor } = await setupBurnRedemption();
+                    const locked = ASSET_AMOUNT / 4n;
+                    const unlocked = ASSET_AMOUNT - locked;
+                    await dsTokenMock.setLockedTokens(investor.address, locked);
+
+                    await expect(redemptionFromInvestor.redeem(unlocked + 1n, MIN_OUTPUT_AMOUNT))
+                        .revertedWithCustomError(dsTokenMock, 'TokensLocked')
+                        .withArgs(investor.address, unlocked + 1n, unlocked);
+
+                    await redemptionFromInvestor.redeem(unlocked, MIN_OUTPUT_AMOUNT);
+                    expect(await dsTokenMock.balanceOf(investor.address)).to.equal(locked);
+                });
             });
 
             it('Should correctly round up fee to avoid zero fees', async function () {

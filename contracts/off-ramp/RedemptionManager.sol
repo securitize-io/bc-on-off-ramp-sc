@@ -41,11 +41,14 @@ library RedemptionManager {
     function executeSingleStepRedemption(
         RedemptionParams memory _params
     ) internal returns (uint256 fee, uint256 userSuppliedAmount) {
-        // Transfer asset to liquidity provider
+        // Transfer asset to the liquidity provider recipient. The transfer runs the DSToken compliance
+        // (locks, lock-up period, token pause) for the redeemer, which a direct burn would skip.
+        address recipient = _params.liquidityProvider.recipient();
+        _params.asset.transferFrom(_params.redeemer, recipient, _params.assetAmount);
+
+        // Burn the redeemed asset from the recipient
         if (_params.assetBurn) {
-            _params.asset.burn(_params.redeemer, _params.assetAmount, "Redemption burn");
-        } else {
-            _params.asset.transferFrom(_params.redeemer, _params.liquidityProvider.recipient(), _params.assetAmount);
+            _params.asset.burn(recipient, _params.assetAmount, "Redemption burn");
         }
 
         // Apply fee if it exists, transfer it to the fee collector
@@ -102,7 +105,10 @@ library RedemptionManager {
 
         // Transfer fee from contract to fee collector
         if (fee > 0) {
-            _params.liquidityProvider.liquidityToken().safeTransfer(IFeeManager(_params.feeManager).feeCollector(), fee);
+            _params.liquidityProvider.liquidityToken().safeTransfer(
+                IFeeManager(_params.feeManager).feeCollector(),
+                fee
+            );
         }
     }
 
@@ -147,7 +153,10 @@ library RedemptionManager {
 
         // Transfer fee from contract to fee collector
         if (fee > 0) {
-            _params.liquidityProvider.liquidityToken().safeTransfer(IFeeManager(_params.feeManager).feeCollector(), fee);
+            _params.liquidityProvider.liquidityToken().safeTransfer(
+                IFeeManager(_params.feeManager).feeCollector(),
+                fee
+            );
         }
     }
 }

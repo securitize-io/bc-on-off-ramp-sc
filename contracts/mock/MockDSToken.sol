@@ -31,11 +31,13 @@ contract MockDSToken is ERC20 {
     address public registryService;
     address public trustService;
     uint8 public tokenDecimals;
+    mapping(address wallet => uint256 amount) public lockedTokens;
 
     /*
      *  Errors
      */
     error DSServiceNotImplemented(uint256 service);
+    error TokensLocked(address wallet, uint256 requested, uint256 transferable);
 
     constructor(
         string memory _name,
@@ -82,5 +84,23 @@ contract MockDSToken is ERC20 {
     function burn(address _from, uint256 _amount, string memory) external returns (bool) {
         _burn(_from, _amount);
         return true;
+    }
+
+    /// @dev Locks an amount of the wallet's tokens, as the DSToken lock manager does
+    function setLockedTokens(address _wallet, uint256 _amount) external {
+        lockedTokens[_wallet] = _amount;
+    }
+
+    /// @dev Like the DSToken, transfers enforce the lock while issuer burns and issuances do not
+    function _update(address _from, address _to, uint256 _value) internal override {
+        uint256 locked = lockedTokens[_from];
+        if (locked > 0 && _from != address(0) && _to != address(0)) {
+            uint256 balance = balanceOf(_from);
+            uint256 transferable = locked >= balance ? 0 : balance - locked;
+            if (_value > transferable) {
+                revert TokensLocked(_from, _value, transferable);
+            }
+        }
+        super._update(_from, _to, _value);
     }
 }
