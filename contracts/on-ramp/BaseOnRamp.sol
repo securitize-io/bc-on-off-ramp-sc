@@ -116,7 +116,7 @@ abstract contract BaseOnRamp is IBaseOnRamp, BaseOnOffRamp {
         emit BridgeParamsUpdated(_chainId, _bridge);
     }
 
-    function toggleInvestorSubscription(bool _investorSubscription) external onlyRole(DEFAULT_ADMIN_ROLE) {
+    function toggleInvestorSubscription(bool _investorSubscription) external virtual onlyRole(DEFAULT_ADMIN_ROLE) {
         if (_investorSubscription == investorSubscriptionEnabled) {
             revert SameValueError();
         }

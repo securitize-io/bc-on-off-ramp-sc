@@ -21,6 +21,7 @@ import {IPublicStockOnRamp} from "./IPublicStockOnRamp.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {BaseOnRamp} from "./BaseOnRamp.sol";
+import {IBaseOnRamp} from "./IBaseOnRamp.sol";
 import {IFeeManager} from "../fee/IFeeManager.sol";
 import {IDSServiceConsumer} from "@securitize/digital_securities/contracts/service/IDSServiceConsumer.sol";
 import {IDSTrustService} from "@securitize/digital_securities/contracts/trust/IDSTrustService.sol";
@@ -38,6 +39,9 @@ contract PublicStockOnRamp is IPublicStockOnRamp, BaseOnRamp {
 
     error PriceExpiredError();
     error NavProviderNotSetError();
+
+    /// @dev Thrown by {toggleInvestorSubscription}: this on-ramp has no investor (headless) swap to enable or disable
+    error InvestorSubscriptionNotSupported();
 
     modifier initializedNavProvider() {
         if (address(navProvider) == address(0)) {
@@ -77,6 +81,16 @@ contract PublicStockOnRamp is IPublicStockOnRamp, BaseOnRamp {
             revert NonZeroAddressError();
         }
         navProvider = ISecuritizeAmmNavProvider(_navProvider);
+    }
+
+    /**
+     * @notice Not supported on this on-ramp.
+     * @dev Purchases here are executed only by the operator with an investor signature, and the
+     *      `investorSubscriptionEnabled` flag is not read by {swap}. The call reverts so the flag cannot
+     *      suggest that purchases are disabled. Use {pause} or the operator role to stop purchases.
+     */
+    function toggleInvestorSubscription(bool) external pure override(BaseOnRamp, IBaseOnRamp) {
+        revert InvestorSubscriptionNotSupported();
     }
 
     /**
