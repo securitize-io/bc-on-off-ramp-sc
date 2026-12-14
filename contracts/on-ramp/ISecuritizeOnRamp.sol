@@ -53,6 +53,21 @@ interface ISecuritizeOnRamp is IBaseOnRamp {
     error InvalidFunctionSelectorError();
 
     /**
+     * @dev Thrown when the investor id inside the subscribe data differs from the signed senderInvestor
+     */
+    error InvestorIdMismatchError();
+
+    /**
+     * @dev Thrown when an investor nonce is advanced to a value that is not greater than the current one
+     */
+    error InvalidNonceError();
+
+    /**
+     * @dev Thrown when the caller is neither a ramp admin nor a DS ISSUER or EXCHANGE
+     */
+    error UnauthorizedNonceAdvanceError();
+
+    /**
      * @dev Tx type - EIP712
      */
     struct ExecutePreApprovedTransaction {
@@ -61,6 +76,15 @@ interface ISecuritizeOnRamp is IBaseOnRamp {
         bytes data;
         uint256 nonce;
     }
+
+    /**
+     * @dev Emitted when an investor nonce is advanced without executing a pre-approved transaction
+     * @param investorId investor (blockchainId)
+     * @param oldNonce nonce before the call
+     * @param newNonce nonce after the call
+     * @param caller account that advanced the nonce
+     */
+    event InvestorNonceAdvanced(string investorId, uint256 oldNonce, uint256 newNonce, address indexed caller);
 
     /**
      * @dev Emitted for a new subscription agreement
@@ -79,7 +103,10 @@ interface ISecuritizeOnRamp is IBaseOnRamp {
      * @param _investorAttributeExpirations expiration values.
      * @param _minOutAmount minimum amount of DSTokens that are acceptable in return
      * @param _liquidityAmount send to custodian wallet
-     * @param _blockLimit max block number when pre-approved transaction does not work anymore
+     * @param _blockLimit last block at which the pre-approved transaction can still execute. It is compared with the
+     *        EVM `block.number` of the chain the on-ramp is deployed on, so the signer must derive it from that value.
+     *        On some L2s `block.number` is the parent chain block number and not the block height reported by the
+     *        RPC; there the signer must use the EVM value.
      * @param _agreementHash hash of PDF document created before starting swap operation.
      */
     function subscribe(
@@ -104,6 +131,20 @@ interface ISecuritizeOnRamp is IBaseOnRamp {
 
     /**
      * @dev Validates off-chain EIP-712 message signature and executes encoded transaction data.
+     *
+     *      Lifetime of a signed payload:
+     *        - It is valid until `_blockLimit` (inside the signed subscribe data), until the nonce of
+     *          `senderInvestor` changes, or until the signer loses its DS trust role, whichever comes first.
+     *        - The investor nonce changes when a payload for that investor executes or when
+     *          {advanceInvestorNonce} is called.
+     *        - The Securitize signing backend always signs with the nonce read from the contract at signing
+     *          time and never with a future nonce. All payloads pending for one investor therefore share the
+     *          same nonce: executing one of them invalidates the others, and a payload that can no longer
+     *          execute does not block later ones.
+     *        - A payload writes the signed country and attributes into the DS registry. To make a registry
+     *          revocation hold against payloads signed before it, call {advanceInvestorNonce} for the investor.
+     *
+     *      The investor id encoded in the subscribe data must be equal to `senderInvestor`.
      * @param signature - eip712 signature
      * @param txData - tx data
      */
@@ -111,6 +152,15 @@ interface ISecuritizeOnRamp is IBaseOnRamp {
         bytes memory signature,
         ExecutePreApprovedTransaction calldata txData
     ) external;
+
+    /**
+     * @dev Advances the nonce of an investor, invalidating every pre-approved transaction signed for that
+     *      investor with a lower nonce. It can be called while the on-ramp is paused.
+     *      Callable by a ramp DEFAULT_ADMIN_ROLE or by a DS ISSUER or EXCHANGE (the roles that sign payloads).
+     * @param _investorId investor (blockchainId)
+     * @param _newNonce new nonce, strictly greater than the current one
+     */
+    function advanceInvestorNonce(string calldata _investorId, uint256 _newNonce) external;
 
     /**
      * @dev Returns nonce per investor

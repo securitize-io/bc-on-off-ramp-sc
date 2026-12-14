@@ -99,6 +99,23 @@ describe('Securitize Off-Ramp + Grove Basin Protocol', function () {
     // SecuritizeOffRamp — Initialization
     // ─────────────────────────────────────────────────────────────────────────
     describe('SecuritizeOffRamp — Initialization', function () {
+        it('should reject initialization with asset burn enabled', async function () {
+            const ctx = await loadFixture(deploySecuritizeGroveBasinProtocol);
+            const Factory = await hre.ethers.getContractFactory('ExternalLiquidityProviderOffRamp');
+            await expect(
+                hre.upgrades.deployProxy(
+                    Factory,
+                    [
+                        await ctx.dsTokenMock.getAddress(),
+                        await ctx.navProviderMock.getAddress(),
+                        await ctx.mockFeeManager.getAddress(),
+                        true,
+                    ],
+                    { kind: 'uups' },
+                ),
+            ).revertedWithCustomError(ctx.liquidityProvider, 'AssetBurnNotSupported');
+        });
+
         it('should return a non-zero implementation address', async function () {
             const { redemption } = await loadFixture(deploySecuritizeGroveBasinProtocol);
             expect(await redemption.getImplementationAddress()).to.not.equal(hre.ethers.ZeroAddress);

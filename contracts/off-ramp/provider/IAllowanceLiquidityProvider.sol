@@ -49,4 +49,17 @@ interface IAllowanceLiquidityProvider is ILiquidityProvider {
      * @param _liquidityProviderWallet The address of the wallet that provides collateral asset.
      */
     function setAllowanceProviderWallet(address _liquidityProviderWallet) external;
+
+    /**
+     * @dev Emitted when the recipient of the redeemed digital assets is updated
+     * @param oldRecipient previous recipient wallet
+     * @param newRecipient new recipient wallet
+     */
+    event RecipientUpdated(address oldRecipient, address newRecipient);
+
+    /**
+     * @dev Sets the wallet that receives the redeemed digital assets
+     * @param _recipient new recipient wallet
+     */
+    function setRecipient(address _recipient) external;
 }

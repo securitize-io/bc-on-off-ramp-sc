@@ -99,6 +99,18 @@ contract SecuritizeOnRamp is ISecuritizeOnRamp, BaseOnRamp {
         return noncePerInvestor[_investorId];
     }
 
+    function advanceInvestorNonce(string calldata _investorId, uint256 _newNonce) external {
+        if (!hasRole(DEFAULT_ADMIN_ROLE, _msgSender()) && !_isPreApprovalSigner(_msgSender())) {
+            revert UnauthorizedNonceAdvanceError();
+        }
+        uint256 oldNonce = noncePerInvestor[_investorId];
+        if (_newNonce <= oldNonce) {
+            revert InvalidNonceError();
+        }
+        noncePerInvestor[_investorId] = _newNonce;
+        emit InvestorNonceAdvanced(_investorId, oldNonce, _newNonce, _msgSender());
+    }
+
     function subscribe(
         string memory _investorId,
         address _investorWallet,
@@ -169,13 +181,16 @@ contract SecuritizeOnRamp is ISecuritizeOnRamp, BaseOnRamp {
         if (txData.data.length < 4 || bytes4(txData.data[:4]) != this.subscribe.selector) {
             revert InvalidFunctionSelectorError();
         }
+        // The nonce is tracked per senderInvestor, so the payload must write to that same investor
+        string memory investorId = abi.decode(txData.data[4:], (string));
+        if (keccak256(bytes(investorId)) != keccak256(bytes(txData.senderInvestor))) {
+            revert InvestorIdMismatchError();
+        }
         bytes32 digest = hashTx(txData);
         address signer = ECDSA.recover(digest, signature);
 
         // Check recovered address role
-        IDSTrustService trustService = IDSTrustService(dsToken.getDSService(dsToken.TRUST_SERVICE()));
-        uint256 signerRole = trustService.getRole(signer);
-        if (signerRole != trustService.EXCHANGE() && signerRole != trustService.ISSUER()) {
+        if (!_isPreApprovalSigner(signer)) {
             revert InvalidEIP712SignatureError();
         }
         noncePerInvestor[txData.senderInvestor] = noncePerInvestor[txData.senderInvestor] + 1;
@@ -192,6 +207,13 @@ contract SecuritizeOnRamp is ISecuritizeOnRamp, BaseOnRamp {
         rate = navProvider.rate(); // assumed to be in `assetDecimals`
 
         dsTokenAmount = (liquidityAmountExcludingFee * (10 ** (2 * assetDecimals))) / (rate * (10 ** liquidityTokenDecimals));
+    }
+
+    /// @dev Returns true when the account holds the DS EXCHANGE or ISSUER role, the roles that sign pre-approved transactions
+    function _isPreApprovalSigner(address _account) private view returns (bool) {
+        IDSTrustService trustService = IDSTrustService(dsToken.getDSService(dsToken.TRUST_SERVICE()));
+        uint256 role = trustService.getRole(_account);
+        return role == trustService.EXCHANGE() || role == trustService.ISSUER();
     }
 
     /// @dev Computes the digest to sign (EIP-712)

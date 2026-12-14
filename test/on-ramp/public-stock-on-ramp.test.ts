@@ -105,6 +105,29 @@ describe('PublicStockOnRamp Unit Tests', function () {
         });
     });
 
+    describe('Investor subscription toggle', function () {
+        it('Should revert for the admin, enabling or disabling', async function () {
+            const { onRamp } = await loadFixture(deployPublicStockOnRamp);
+            await expect(onRamp.toggleInvestorSubscription(true)).revertedWithCustomError(
+                onRamp,
+                'InvestorSubscriptionNotSupported',
+            );
+            await expect(onRamp.toggleInvestorSubscription(false)).revertedWithCustomError(
+                onRamp,
+                'InvestorSubscriptionNotSupported',
+            );
+            expect(await onRamp.investorSubscriptionEnabled()).to.equal(false);
+        });
+
+        it('Should revert for a non-admin caller too', async function () {
+            const { onRamp, unauthorized } = await loadFixture(deployPublicStockOnRamp);
+            await expect(onRamp.connect(unauthorized).toggleInvestorSubscription(true)).revertedWithCustomError(
+                onRamp,
+                'InvestorSubscriptionNotSupported',
+            );
+        });
+    });
+
     describe('Pause/Unpause', function () {
         it('Should pause contract successfully', async function () {
             const { onRamp } = await loadFixture(deployPublicStockOnRamp);

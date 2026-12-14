@@ -89,6 +89,22 @@ abstract contract BaseOnRamp is IBaseOnRamp, BaseOnOffRamp {
         assetProvider = IAssetProvider(_assetProvider);
     }
 
+    function updateCustodianWallet(address _custodianWallet) external virtual onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (_custodianWallet == address(0)) {
+            revert NonZeroAddressError();
+        }
+        emit CustodianWalletUpdated(custodianWallet, _custodianWallet);
+        custodianWallet = _custodianWallet;
+    }
+
+    function updateFeeManager(address _feeManager) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (_feeManager == address(0)) {
+            revert NonZeroAddressError();
+        }
+        emit FeeManagerUpdated(address(feeManager), _feeManager);
+        feeManager = IFeeManager(_feeManager);
+    }
+
     function updateMinSubscriptionAmount(uint256 _minSubscriptionAmount) external onlyRole(DEFAULT_ADMIN_ROLE) {
         emit MinSubscriptionAmountUpdated(minSubscriptionAmount, _minSubscriptionAmount);
         minSubscriptionAmount = _minSubscriptionAmount;
@@ -100,7 +116,7 @@ abstract contract BaseOnRamp is IBaseOnRamp, BaseOnOffRamp {
         emit BridgeParamsUpdated(_chainId, _bridge);
     }
 
-    function toggleInvestorSubscription(bool _investorSubscription) external onlyRole(DEFAULT_ADMIN_ROLE) {
+    function toggleInvestorSubscription(bool _investorSubscription) external virtual onlyRole(DEFAULT_ADMIN_ROLE) {
         if (_investorSubscription == investorSubscriptionEnabled) {
             revert SameValueError();
         }
@@ -111,6 +127,8 @@ abstract contract BaseOnRamp is IBaseOnRamp, BaseOnOffRamp {
     /**
      * @dev Transfers `amount` of the liquidity token from `from`, routes the fee to the fee collector
      *      and forwards the net (fee-excluded) liquidity to the custodian wallet (bridged or local).
+     *      In bridge mode the net liquidity goes in one CCTP message, so an amount above the CCTP per-message
+     *      burn limit reverts (see {IBaseOnRamp-updateBridgeParams}).
      * @param from Investor paying the gross liquidity.
      * @param amount Gross liquidity amount (before fee).
      * @return amountExcludingFee Net liquidity forwarded to the custodian wallet.

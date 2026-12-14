@@ -64,9 +64,9 @@ abstract contract BaseExternalProvider is IExternalProvider, BaseContract {
      *      against the Securitize NAV. Expressed in units of {TOLERANCE_DENOMINATOR} (1_000 = 1%).
      *      Three regimes, enforced in {_validateRateBand}:
      *      - `0`: zero trust. The external quote must equal the NAV exactly (strict equality);
-     *        any divergence reverts. Since Grove Basin fees/rounding make an exact match practically
-     *        impossible, `0` reverts almost every swap and acts as a de-facto kill switch for the
-     *        external provider rather than a tight band (the smallest meaningful band is `1`).
+     *        any divergence reverts. It is not a kill switch: a venue that quotes exactly at the NAV
+     *        (for example a 1:1 pegged adapter with no fee while the NAV is at par) still passes.
+     *        Use {pause} to disable external sourcing (the smallest meaningful band is `1`).
      *      - `TOLERANCE_DENOMINATOR` (100%): full trust. The band check is skipped entirely.
      *      - `0 < rateTolerance < TOLERANCE_DENOMINATOR`: the quote must fall within the symmetric
      *        tolerance band around the NAV.

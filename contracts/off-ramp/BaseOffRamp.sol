@@ -45,6 +45,11 @@ abstract contract BaseOffRamp is IBaseOffRamp, BaseOnOffRamp {
     address public assetAddress;
     bool public assetBurn;
 
+    // STORAGE LAYOUT FROZEN: do not add, remove or reorder state variables in this contract.
+    // BaseOffRamp has no storage gap and its child contracts place their own state right after `assetBurn`,
+    // so a new variable here would shift the storage of every deployed off-ramp.
+    // Add future shared state through ERC-7201 namespaced storage, or append it at the end of the most derived contract.
+
     /**
      * @dev Throws if the given address is the zero address
      */
@@ -66,7 +71,8 @@ abstract contract BaseOffRamp is IBaseOffRamp, BaseOnOffRamp {
      * @dev Internal initializer shared by off-ramp implementations.
      * @param _asset Address of the DS asset token.
      * @param _feeManager Fee manager address.
-     * @param _assetBurn Whether redeemed asset is burned.
+     * @param _assetBurn Whether redeemed asset is burned. When true, the liquidity provider recipient must be
+     *        a registered investor wallet, not a platform wallet (see {RedemptionManager.executeSingleStepRedemption}).
      */
     function __BaseOffRamp_init(
         address _asset,

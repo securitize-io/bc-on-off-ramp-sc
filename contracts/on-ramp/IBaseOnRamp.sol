@@ -76,6 +76,20 @@ interface IBaseOnRamp is IOnOffRamp {
     event BridgeParamsUpdated(uint16 chainId, address bridge);
 
     /**
+     * @dev Emitted when the custodian wallet is updated
+     * @param oldCustodianWallet the previous custodian wallet
+     * @param newCustodianWallet the new custodian wallet
+     */
+    event CustodianWalletUpdated(address indexed oldCustodianWallet, address indexed newCustodianWallet);
+
+    /**
+     * @dev Emitted when the fee manager is updated
+     * @param oldFeeManager the previous fee manager
+     * @param newFeeManager the new fee manager
+     */
+    event FeeManagerUpdated(address indexed oldFeeManager, address indexed newFeeManager);
+
+    /**
      * @notice initialize function
      * @param _dsToken securitize asset
      * @param _liquidity stable coin to purchase assets
@@ -111,8 +125,25 @@ interface IBaseOnRamp is IOnOffRamp {
     function toggleInvestorSubscription(bool _investorSubscription) external;
 
     /**
+     * @notice Update the custodian wallet that receives the net liquidity of every subscription
+     * @param _custodianWallet new custodian wallet, cannot be the zero address
+     */
+    function updateCustodianWallet(address _custodianWallet) external;
+
+    /**
+     * @notice Update the fee manager used to compute the fee and resolve the fee collector
+     * @param _feeManager new fee manager, cannot be the zero address
+     */
+    function updateFeeManager(address _feeManager) external;
+
+    /**
      * @notice Update bridge configuration
      * @dev chain Id is not EVM chain id, please refer to https://wormhole.com/docs/build/reference/chain-ids/
+     *
+     *      Limitation in bridge mode: the whole net liquidity of a subscription is sent in a single CCTP message.
+     *      Circle caps the amount one message can burn (`burnLimitsPerMessage` of the CCTP TokenMinter, set per
+     *      chain and changeable by Circle). A subscription whose net liquidity is above that cap reverts and has
+     *      to be split into several subscriptions. The on-ramp does not check the cap itself.
      * @param _chainId new chain id
      * @param _bridge new bridge address
      */

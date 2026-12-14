@@ -155,8 +155,11 @@ price behaviour — see the runbook, which for a 1:1-pegged adapter turns this i
 how far the NAV may sit from parity.
 
 > **NAV providers must match.** The provider's band uses its own `navProvider`, which must equal the
-> on-ramp's. Rotate them together (`updateNavProvider` on both); a divergence prices the band off a stale
-> NAV and reverts every subscription. No UUPS upgrade is required to realign.
+> on-ramp's. Rotate them together (`updateNavProvider` on both). Nothing on-chain compares the two: a
+> divergence prices the band off a stale NAV. Subscriptions revert only when the Grove Basin quote falls
+> outside the band around that stale NAV; while it stays inside, they succeed at a price that can differ
+> from the on-ramp's NAV by up to the gap between the two NAV providers plus `rateTolerance`. No UUPS
+> upgrade is required to realign.
 
 ---
 

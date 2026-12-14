@@ -49,8 +49,8 @@ sized so the whole on-hand balance is consumed, and any residual reverts the cal
 (`LiquidityNotFullyConsumed`).
 
 **No changes to the core on-ramp:** `SecuritizeOnRamp`/`BaseOnRamp` are untouched. The provider is
-self-contained — it prices the swap with its own NAV provider (the same one the on-ramp uses) and
-never calls back into the on-ramp.
+self-contained — it prices the swap with its own NAV provider (the same one the on-ramp uses). Its only
+call back into the on-ramp is reading `twoStepTransfer()` on every subscription.
 
 **Custodian wiring — mandatory:** the net USDC must settle on the provider before the swap, so the
 on-ramp is **initialized** with `custodianWallet == ExternalAssetProvider` (no on-ramp setter). To
@@ -178,8 +178,8 @@ resolves to itself so the off-ramp must first deliver the asset to the provider 
 Grove Basin swap can execute. This requires the off-ramp to run in **two-step mode**. The
 deploy task automatically enables this flag (`toggleTwoStepTransfer(true)`) immediately
 after deploying `SecuritizeOffRamp`. Any manual deployment of this combination **must**
-call `toggleTwoStepTransfer(true)` before the first redemption; omitting it causes the
-single-step flow to bypass the provider entirely and the swap never executes.
+call `toggleTwoStepTransfer(true)` before the first redemption; omitting it makes every
+redemption revert with `TwoStepTransferRequired`, because the provider rejects the single-step flow.
 
 **Grove Basin token wiring:** the `--liquidity-token` argument must match the Grove Basin
 contract's `collateralToken` (the stablecoin delivered on redemption), and the `--asset`

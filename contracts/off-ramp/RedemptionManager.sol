@@ -41,11 +41,18 @@ library RedemptionManager {
     function executeSingleStepRedemption(
         RedemptionParams memory _params
     ) internal returns (uint256 fee, uint256 userSuppliedAmount) {
-        // Transfer asset to liquidity provider
+        // Transfer asset to the liquidity provider recipient before any burn, so the redemption goes through
+        // the DSToken transfer compliance for the redeemer, which a direct burn would skip.
+        // This only holds when the recipient is a registered investor wallet: the DSToken compliance accepts a
+        // transfer to a platform wallet without checking the token pause or the lock-up period (and, on older
+        // DSToken versions, the lock manager locks). An off-ramp that burns the asset must therefore not use a
+        // platform wallet as recipient.
+        address recipient = _params.liquidityProvider.recipient();
+        _params.asset.transferFrom(_params.redeemer, recipient, _params.assetAmount);
+
+        // Burn the redeemed asset from the recipient
         if (_params.assetBurn) {
-            _params.asset.burn(_params.redeemer, _params.assetAmount, "Redemption burn");
-        } else {
-            _params.asset.transferFrom(_params.redeemer, _params.liquidityProvider.recipient(), _params.assetAmount);
+            _params.asset.burn(recipient, _params.assetAmount, "Redemption burn");
         }
 
         // Apply fee if it exists, transfer it to the fee collector
@@ -102,7 +109,10 @@ library RedemptionManager {
 
         // Transfer fee from contract to fee collector
         if (fee > 0) {
-            _params.liquidityProvider.liquidityToken().safeTransfer(IFeeManager(_params.feeManager).feeCollector(), fee);
+            _params.liquidityProvider.liquidityToken().safeTransfer(
+                IFeeManager(_params.feeManager).feeCollector(),
+                fee
+            );
         }
     }
 
@@ -147,7 +157,10 @@ library RedemptionManager {
 
         // Transfer fee from contract to fee collector
         if (fee > 0) {
-            _params.liquidityProvider.liquidityToken().safeTransfer(IFeeManager(_params.feeManager).feeCollector(), fee);
+            _params.liquidityProvider.liquidityToken().safeTransfer(
+                IFeeManager(_params.feeManager).feeCollector(),
+                fee
+            );
         }
     }
 }

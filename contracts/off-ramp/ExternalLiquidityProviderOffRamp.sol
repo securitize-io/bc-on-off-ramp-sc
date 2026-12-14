@@ -34,8 +34,8 @@ import {RedemptionManager} from "./RedemptionManager.sol";
  *         both its rate and its redemption fee — so it matches the amount delivered on redemption.
  *
  *         {calculateLiquidityTokenAmountBeforeFee} is intentionally NOT overridden: it remains the
- *         Securitize NAV quote, which {ExternalLiquidityProvider.supplyTo} uses both as the
- *         subscription binding and as the independent anchor of the NAV-vs-Grove-Basin tolerance
+ *         Securitize NAV quote, which {ExternalLiquidityProvider.supplyExactIn} uses both as the
+ *         redemption binding and as the independent anchor of the NAV-vs-Grove-Basin tolerance
  *         band. Overriding it would collapse that band (Grove vs Grove) and break the redemption
  *         binding, so it is left to the base implementation.
  *
@@ -63,6 +63,10 @@ contract ExternalLiquidityProviderOffRamp is SecuritizeOffRamp {
         address _feeManager,
         bool _assetBurn
     ) public override {
+        // The external liquidity provider cannot serve an off-ramp that burns the redeemed asset
+        if (_assetBurn) {
+            revert IExternalLiquidityProvider.AssetBurnNotSupported();
+        }
         super.initialize(_asset, _navProvider, _feeManager, _assetBurn);
     }
 

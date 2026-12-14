@@ -132,6 +132,56 @@ describe('On-Ramp Unit Tests', function () {
         });
     });
 
+    describe('Custodian wallet and fee manager', function () {
+        it('Should update the custodian wallet and emit CustodianWalletUpdated', async function () {
+            const { onRamp, custodianWallet, unknownWallet } = await loadFixture(deployOnRampAllowance);
+            await expect(onRamp.updateCustodianWallet(unknownWallet.address))
+                .emit(onRamp, 'CustodianWalletUpdated')
+                .withArgs(custodianWallet.address, unknownWallet.address);
+            expect(await onRamp.custodianWallet()).to.equal(unknownWallet.address);
+        });
+
+        it('Should fail when updating the custodian wallet to the zero address', async function () {
+            const { onRamp } = await loadFixture(deployOnRampAllowance);
+            await expect(onRamp.updateCustodianWallet(ethers.ZeroAddress)).revertedWithCustomError(
+                onRamp,
+                'NonZeroAddressError',
+            );
+        });
+
+        it('Should fail when updating the custodian wallet from an unauthorized wallet', async function () {
+            const { onRamp, unknownWallet } = await loadFixture(deployOnRampAllowance);
+            await expect(
+                (onRamp.connect(unknownWallet) as Contract).updateCustodianWallet(unknownWallet.address),
+            ).revertedWithCustomError(onRamp, 'AccessControlUnauthorizedAccount');
+        });
+
+        it('Should update the fee manager and emit FeeManagerUpdated', async function () {
+            const { onRamp, unknownWallet } = await loadFixture(deployOnRampAllowance);
+            const oldFeeManager = await onRamp.feeManager();
+            const newFeeManager = await hre.ethers.deployContract('MockFeeManager', [unknownWallet.address]);
+            await expect(onRamp.updateFeeManager(await newFeeManager.getAddress()))
+                .emit(onRamp, 'FeeManagerUpdated')
+                .withArgs(oldFeeManager, await newFeeManager.getAddress());
+            expect(await onRamp.feeManager()).to.equal(await newFeeManager.getAddress());
+        });
+
+        it('Should fail when updating the fee manager to the zero address', async function () {
+            const { onRamp } = await loadFixture(deployOnRampAllowance);
+            await expect(onRamp.updateFeeManager(ethers.ZeroAddress)).revertedWithCustomError(
+                onRamp,
+                'NonZeroAddressError',
+            );
+        });
+
+        it('Should fail when updating the fee manager from an unauthorized wallet', async function () {
+            const { onRamp, unknownWallet } = await loadFixture(deployOnRampAllowance);
+            await expect(
+                (onRamp.connect(unknownWallet) as Contract).updateFeeManager(unknownWallet.address),
+            ).revertedWithCustomError(onRamp, 'AccessControlUnauthorizedAccount');
+        });
+    });
+
     describe('Toggle investor headless methods', function () {
         it('Should fail when trying to toggle investor headless methods from unauthorized wallet', async function () {
             const { onRamp, unknownWallet } = await loadFixture(deployOnRampAllowance);
@@ -394,6 +444,128 @@ describe('On-Ramp Unit Tests', function () {
                     expect(await onRamp.nonceByInvestor('1')).to.equal(1);
                 });
 
+                describe('Pending payloads and investor nonce', function () {
+                    const fund = async (amount: number) => {
+                        await usdcMock.mint(unknownWallet, amount);
+                        await dsTokenMock.issueTokens(assetProviderWallet, amount);
+                        await (usdcMock.connect(unknownWallet) as Contract).approve(onRamp, amount);
+                        await (dsTokenMock.connect(assetProviderWallet) as Contract).approve(assetProvider, amount);
+                    };
+                    const params = async (investorId = '1', liquidity = 1e6) => [
+                        investorId,
+                        await unknownWallet.getAddress(),
+                        'US',
+                        [],
+                        [],
+                        [],
+                        0,
+                        liquidity,
+                        blockNumber + 100,
+                        HASH,
+                    ];
+                    const sign = async (subscribeParams: unknown[]) => {
+                        const txData = await buildTypedData(onRamp, subscribeParams);
+                        const signature = await eip712OnRamp(eip712Signer, await onRamp.getAddress(), txData);
+                        return { txData, signature };
+                    };
+
+                    it('Should fail when the investor id in the subscribe data differs from senderInvestor', async function () {
+                        await fund(1e6);
+                        // Signed for senderInvestor '1' but the payload writes to investor '2'
+                        const { txData, signature } = await sign(await params('2'));
+                        await expect(onRamp.executePreApprovedTransaction(signature, txData)).revertedWithCustomError(
+                            onRamp,
+                            'InvestorIdMismatchError',
+                        );
+                        expect(await onRamp.nonceByInvestor('1')).to.equal(0);
+                        expect(await onRamp.nonceByInvestor('2')).to.equal(0);
+                    });
+
+                    it('Should invalidate the other pending payloads when one signed with the same nonce executes', async function () {
+                        await fund(3e6);
+                        // The backend signs every payload with the current on-chain nonce
+                        const first = await sign(await params('1', 1e6));
+                        const second = await sign(await params('1', 2e6));
+                        expect(first.txData.nonce).to.equal(second.txData.nonce);
+
+                        await expect(onRamp.executePreApprovedTransaction(second.signature, second.txData)).emit(onRamp, 'Swap');
+                        await expect(
+                            onRamp.executePreApprovedTransaction(first.signature, first.txData),
+                        ).revertedWithCustomError(onRamp, 'InvalidEIP712SignatureError');
+                    });
+
+                    it('Should not block a new payload when a previous one can no longer execute', async function () {
+                        await fund(1e6);
+                        const expired = await sign([...(await params()).slice(0, 8), blockNumber, HASH]);
+                        await expect(
+                            onRamp.executePreApprovedTransaction(expired.signature, expired.txData),
+                        ).revertedWithCustomError(onRamp, 'TransactionTooOldError');
+                        expect(await onRamp.nonceByInvestor('1')).to.equal(0);
+
+                        const fresh = await sign(await params());
+                        await expect(onRamp.executePreApprovedTransaction(fresh.signature, fresh.txData)).emit(onRamp, 'Swap');
+                        expect(await onRamp.nonceByInvestor('1')).to.equal(1);
+                    });
+
+                    it('Should let the admin advance the nonce and invalidate a pending payload', async function () {
+                        await fund(1e6);
+                        const [admin] = await hre.ethers.getSigners();
+                        const pending = await sign(await params());
+
+                        await expect(onRamp.advanceInvestorNonce('1', 1))
+                            .emit(onRamp, 'InvestorNonceAdvanced')
+                            .withArgs('1', 0, 1, admin.address);
+                        expect(await onRamp.nonceByInvestor('1')).to.equal(1);
+
+                        await expect(
+                            onRamp.executePreApprovedTransaction(pending.signature, pending.txData),
+                        ).revertedWithCustomError(onRamp, 'InvalidEIP712SignatureError');
+
+                        // A payload signed after the advance uses the new nonce and executes
+                        const fresh = await sign(await params());
+                        expect(fresh.txData.nonce).to.equal(1);
+                        await expect(onRamp.executePreApprovedTransaction(fresh.signature, fresh.txData)).emit(onRamp, 'Swap');
+                        expect(await onRamp.nonceByInvestor('1')).to.equal(2);
+                    });
+
+                    it('Should let a DS ISSUER or EXCHANGE advance the nonce', async function () {
+                        const fromSigner = onRamp.connect(eip712Signer) as Contract;
+                        // EXCHANGE (set by the fixture)
+                        await expect(fromSigner.advanceInvestorNonce('1', 5))
+                            .emit(onRamp, 'InvestorNonceAdvanced')
+                            .withArgs('1', 0, 5, eip712Signer.address);
+                        // ISSUER
+                        await mockTrustService.setRole(await eip712Signer.getAddress(), 2);
+                        await fromSigner.advanceInvestorNonce('1', 6);
+                        expect(await onRamp.nonceByInvestor('1')).to.equal(6);
+                        expect(await onRamp.nonceByInvestor('2')).to.equal(0);
+                    });
+
+                    it('Should fail to advance the nonce without the admin or a signer role', async function () {
+                        await expect(
+                            (onRamp.connect(unknownWallet) as Contract).advanceInvestorNonce('1', 1),
+                        ).revertedWithCustomError(onRamp, 'UnauthorizedNonceAdvanceError');
+                        // DS MASTER is not a pre-approval signer role
+                        await mockTrustService.setRole(await unknownWallet.getAddress(), 1);
+                        await expect(
+                            (onRamp.connect(unknownWallet) as Contract).advanceInvestorNonce('1', 1),
+                        ).revertedWithCustomError(onRamp, 'UnauthorizedNonceAdvanceError');
+                    });
+
+                    it('Should fail to advance the nonce to a value that is not greater than the current one', async function () {
+                        await onRamp.advanceInvestorNonce('1', 3);
+                        await expect(onRamp.advanceInvestorNonce('1', 3)).revertedWithCustomError(onRamp, 'InvalidNonceError');
+                        await expect(onRamp.advanceInvestorNonce('1', 2)).revertedWithCustomError(onRamp, 'InvalidNonceError');
+                        await expect(onRamp.advanceInvestorNonce('2', 0)).revertedWithCustomError(onRamp, 'InvalidNonceError');
+                    });
+
+                    it('Should advance the nonce while the on-ramp is paused', async function () {
+                        await onRamp.pause();
+                        await onRamp.advanceInvestorNonce('1', 1);
+                        expect(await onRamp.nonceByInvestor('1')).to.equal(1);
+                    });
+                });
+
                 it('Should fail - slippage error', async function () {
                     const subscribeParams = [
                         '1',
@@ -555,6 +727,39 @@ describe('On-Ramp Unit Tests', function () {
                     expect(await dsTokenMock.balanceOf(assetProviderWallet)).to.equal(
                         1e6 - Number(dsTokenAmount),
                     );
+                });
+
+                it('Should route liquidity to the updated custodian wallet and fee collector', async function () {
+                    const [, , , , , , newCustodian, newFeeCollector] = await hre.ethers.getSigners();
+                    const newFeeManager = await hre.ethers.deployContract('MockFeeManager', [newFeeCollector.address]);
+                    await onRamp.updateCustodianWallet(newCustodian.address);
+                    await onRamp.updateFeeManager(await newFeeManager.getAddress());
+
+                    await usdcMock.mint(unknownWallet, 1e6);
+                    await dsTokenMock.issueTokens(assetProviderWallet, 1e6);
+                    await (usdcMock.connect(unknownWallet) as Contract).approve(onRamp, 1e6);
+                    await (dsTokenMock.connect(assetProviderWallet) as Contract).approve(assetProvider, 1e6);
+
+                    const subscribeParams = [
+                        '1',
+                        await unknownWallet.getAddress(),
+                        'US',
+                        [],
+                        [],
+                        [],
+                        980000,
+                        1e6,
+                        blockNumber + 10,
+                        HASH,
+                    ];
+                    const txData = await buildTypedData(onRamp, subscribeParams);
+                    const signature = await eip712OnRamp(eip712Signer, await onRamp.getAddress(), txData);
+                    await onRamp.executePreApprovedTransaction(signature, txData);
+
+                    expect(await usdcMock.balanceOf(newCustodian)).to.equal(980000);
+                    expect(await usdcMock.balanceOf(newFeeCollector)).to.equal(20000);
+                    expect(await usdcMock.balanceOf(custodianWallet)).to.equal(0);
+                    expect(await usdcMock.balanceOf(feeCollector)).to.equal(0);
                 });
 
                 it('Should subscribe successfully - allowance asset provider - two step transfer', async function () {

@@ -16,8 +16,9 @@ IMPORTANT — two-step transfer requirement:
   deliver the asset to the provider before the Grove Basin swap takes place.  This only
   works when the off-ramp operates in two-step mode.  This task automatically enables
   that flag on SecuritizeOffRamp after deployment.  Any manual deployment of this pair
-  MUST call toggleTwoStepTransfer(true) before the first redemption; omitting it causes
-  the single-step flow to bypass the provider and the Grove Basin swap never executes.
+  MUST call toggleTwoStepTransfer(true) before the first redemption; omitting it makes
+  every redemption revert with TwoStepTransferRequired, because the provider rejects the
+  single-step flow.
 */
 task('deploy-redemption-external-liquidity-provider-protocol', 'Deploy Securitize Off-Ramp + Grove Basin Liquidity Provider')
     // SecuritizeOffRamp arguments
