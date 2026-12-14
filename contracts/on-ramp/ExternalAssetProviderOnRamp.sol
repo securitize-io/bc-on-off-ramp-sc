@@ -68,6 +68,9 @@ contract ExternalAssetProviderOnRamp is SecuritizeOnRamp {
      */
     error SingleStepNotSupported();
 
+    /// @dev Thrown by {updateCustodianWallet}: the custodian wallet of this on-ramp is fixed to its provider
+    error CustodianWalletUpdateNotSupported();
+
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
         _disableInitializers();
@@ -113,6 +116,15 @@ contract ExternalAssetProviderOnRamp is SecuritizeOnRamp {
             revert SingleStepNotSupported();
         }
         super.toggleTwoStepTransfer(_twoStepTransfer);
+    }
+
+    /**
+     * @notice Changing the custodian wallet is not supported by this on-ramp.
+     * @dev The custodian wallet must be the {ExternalAssetProvider} this on-ramp is wired to, because the
+     *      provider swaps the net liquidity it receives. Rewiring means deploying a new on-ramp.
+     */
+    function updateCustodianWallet(address) external pure override(BaseOnRamp, IBaseOnRamp) {
+        revert CustodianWalletUpdateNotSupported();
     }
 
     /**

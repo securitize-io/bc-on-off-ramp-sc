@@ -132,6 +132,56 @@ describe('On-Ramp Unit Tests', function () {
         });
     });
 
+    describe('Custodian wallet and fee manager', function () {
+        it('Should update the custodian wallet and emit CustodianWalletUpdated', async function () {
+            const { onRamp, custodianWallet, unknownWallet } = await loadFixture(deployOnRampAllowance);
+            await expect(onRamp.updateCustodianWallet(unknownWallet.address))
+                .emit(onRamp, 'CustodianWalletUpdated')
+                .withArgs(custodianWallet.address, unknownWallet.address);
+            expect(await onRamp.custodianWallet()).to.equal(unknownWallet.address);
+        });
+
+        it('Should fail when updating the custodian wallet to the zero address', async function () {
+            const { onRamp } = await loadFixture(deployOnRampAllowance);
+            await expect(onRamp.updateCustodianWallet(ethers.ZeroAddress)).revertedWithCustomError(
+                onRamp,
+                'NonZeroAddressError',
+            );
+        });
+
+        it('Should fail when updating the custodian wallet from an unauthorized wallet', async function () {
+            const { onRamp, unknownWallet } = await loadFixture(deployOnRampAllowance);
+            await expect(
+                (onRamp.connect(unknownWallet) as Contract).updateCustodianWallet(unknownWallet.address),
+            ).revertedWithCustomError(onRamp, 'AccessControlUnauthorizedAccount');
+        });
+
+        it('Should update the fee manager and emit FeeManagerUpdated', async function () {
+            const { onRamp, unknownWallet } = await loadFixture(deployOnRampAllowance);
+            const oldFeeManager = await onRamp.feeManager();
+            const newFeeManager = await hre.ethers.deployContract('MockFeeManager', [unknownWallet.address]);
+            await expect(onRamp.updateFeeManager(await newFeeManager.getAddress()))
+                .emit(onRamp, 'FeeManagerUpdated')
+                .withArgs(oldFeeManager, await newFeeManager.getAddress());
+            expect(await onRamp.feeManager()).to.equal(await newFeeManager.getAddress());
+        });
+
+        it('Should fail when updating the fee manager to the zero address', async function () {
+            const { onRamp } = await loadFixture(deployOnRampAllowance);
+            await expect(onRamp.updateFeeManager(ethers.ZeroAddress)).revertedWithCustomError(
+                onRamp,
+                'NonZeroAddressError',
+            );
+        });
+
+        it('Should fail when updating the fee manager from an unauthorized wallet', async function () {
+            const { onRamp, unknownWallet } = await loadFixture(deployOnRampAllowance);
+            await expect(
+                (onRamp.connect(unknownWallet) as Contract).updateFeeManager(unknownWallet.address),
+            ).revertedWithCustomError(onRamp, 'AccessControlUnauthorizedAccount');
+        });
+    });
+
     describe('Toggle investor headless methods', function () {
         it('Should fail when trying to toggle investor headless methods from unauthorized wallet', async function () {
             const { onRamp, unknownWallet } = await loadFixture(deployOnRampAllowance);
@@ -677,6 +727,39 @@ describe('On-Ramp Unit Tests', function () {
                     expect(await dsTokenMock.balanceOf(assetProviderWallet)).to.equal(
                         1e6 - Number(dsTokenAmount),
                     );
+                });
+
+                it('Should route liquidity to the updated custodian wallet and fee collector', async function () {
+                    const [, , , , , , newCustodian, newFeeCollector] = await hre.ethers.getSigners();
+                    const newFeeManager = await hre.ethers.deployContract('MockFeeManager', [newFeeCollector.address]);
+                    await onRamp.updateCustodianWallet(newCustodian.address);
+                    await onRamp.updateFeeManager(await newFeeManager.getAddress());
+
+                    await usdcMock.mint(unknownWallet, 1e6);
+                    await dsTokenMock.issueTokens(assetProviderWallet, 1e6);
+                    await (usdcMock.connect(unknownWallet) as Contract).approve(onRamp, 1e6);
+                    await (dsTokenMock.connect(assetProviderWallet) as Contract).approve(assetProvider, 1e6);
+
+                    const subscribeParams = [
+                        '1',
+                        await unknownWallet.getAddress(),
+                        'US',
+                        [],
+                        [],
+                        [],
+                        980000,
+                        1e6,
+                        blockNumber + 10,
+                        HASH,
+                    ];
+                    const txData = await buildTypedData(onRamp, subscribeParams);
+                    const signature = await eip712OnRamp(eip712Signer, await onRamp.getAddress(), txData);
+                    await onRamp.executePreApprovedTransaction(signature, txData);
+
+                    expect(await usdcMock.balanceOf(newCustodian)).to.equal(980000);
+                    expect(await usdcMock.balanceOf(newFeeCollector)).to.equal(20000);
+                    expect(await usdcMock.balanceOf(custodianWallet)).to.equal(0);
+                    expect(await usdcMock.balanceOf(feeCollector)).to.equal(0);
                 });
 
                 it('Should subscribe successfully - allowance asset provider - two step transfer', async function () {

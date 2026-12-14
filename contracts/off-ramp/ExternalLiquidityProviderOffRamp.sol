@@ -63,6 +63,10 @@ contract ExternalLiquidityProviderOffRamp is SecuritizeOffRamp {
         address _feeManager,
         bool _assetBurn
     ) public override {
+        // The external liquidity provider cannot serve an off-ramp that burns the redeemed asset
+        if (_assetBurn) {
+            revert IExternalLiquidityProvider.AssetBurnNotSupported();
+        }
         super.initialize(_asset, _navProvider, _feeManager, _assetBurn);
     }
 

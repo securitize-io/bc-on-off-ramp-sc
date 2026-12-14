@@ -89,6 +89,22 @@ abstract contract BaseOnRamp is IBaseOnRamp, BaseOnOffRamp {
         assetProvider = IAssetProvider(_assetProvider);
     }
 
+    function updateCustodianWallet(address _custodianWallet) external virtual onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (_custodianWallet == address(0)) {
+            revert NonZeroAddressError();
+        }
+        emit CustodianWalletUpdated(custodianWallet, _custodianWallet);
+        custodianWallet = _custodianWallet;
+    }
+
+    function updateFeeManager(address _feeManager) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (_feeManager == address(0)) {
+            revert NonZeroAddressError();
+        }
+        emit FeeManagerUpdated(address(feeManager), _feeManager);
+        feeManager = IFeeManager(_feeManager);
+    }
+
     function updateMinSubscriptionAmount(uint256 _minSubscriptionAmount) external onlyRole(DEFAULT_ADMIN_ROLE) {
         emit MinSubscriptionAmountUpdated(minSubscriptionAmount, _minSubscriptionAmount);
         minSubscriptionAmount = _minSubscriptionAmount;

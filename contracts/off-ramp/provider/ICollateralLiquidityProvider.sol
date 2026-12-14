@@ -70,6 +70,19 @@ interface ICollateralLiquidityProvider is ILiquidityProvider {
     function setCollateralProvider(address _collateralProvider) external;
 
     /**
+     * @dev Emitted when the recipient of the redeemed digital assets is updated
+     * @param oldRecipient previous recipient wallet
+     * @param newRecipient new recipient wallet
+     */
+    event RecipientUpdated(address oldRecipient, address newRecipient);
+
+    /**
+     * @dev Sets the wallet that receives the redeemed digital assets
+     * @param _recipient new recipient wallet
+     */
+    function setRecipient(address _recipient) external;
+
+    /**
      * @dev The external collateral implementation to get liquidity.
      * @return The address of the external collateral redemption implementation.
      */

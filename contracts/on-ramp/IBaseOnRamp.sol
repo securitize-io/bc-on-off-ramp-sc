@@ -76,6 +76,20 @@ interface IBaseOnRamp is IOnOffRamp {
     event BridgeParamsUpdated(uint16 chainId, address bridge);
 
     /**
+     * @dev Emitted when the custodian wallet is updated
+     * @param oldCustodianWallet the previous custodian wallet
+     * @param newCustodianWallet the new custodian wallet
+     */
+    event CustodianWalletUpdated(address indexed oldCustodianWallet, address indexed newCustodianWallet);
+
+    /**
+     * @dev Emitted when the fee manager is updated
+     * @param oldFeeManager the previous fee manager
+     * @param newFeeManager the new fee manager
+     */
+    event FeeManagerUpdated(address indexed oldFeeManager, address indexed newFeeManager);
+
+    /**
      * @notice initialize function
      * @param _dsToken securitize asset
      * @param _liquidity stable coin to purchase assets
@@ -109,6 +123,18 @@ interface IBaseOnRamp is IOnOffRamp {
      * @param _investorSubscription new value
      */
     function toggleInvestorSubscription(bool _investorSubscription) external;
+
+    /**
+     * @notice Update the custodian wallet that receives the net liquidity of every subscription
+     * @param _custodianWallet new custodian wallet, cannot be the zero address
+     */
+    function updateCustodianWallet(address _custodianWallet) external;
+
+    /**
+     * @notice Update the fee manager used to compute the fee and resolve the fee collector
+     * @param _feeManager new fee manager, cannot be the zero address
+     */
+    function updateFeeManager(address _feeManager) external;
 
     /**
      * @notice Update bridge configuration

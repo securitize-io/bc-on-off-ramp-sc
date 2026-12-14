@@ -1332,6 +1332,25 @@ describe('On-Ramp External Asset Provider (swapExactIn via Grove Basin quote)', 
         });
     });
 
+    describe('updateCustodianWallet (custodian fixed to the provider)', function () {
+        it('reverts for the admin and keeps the provider as custodian', async function () {
+            const { onRamp, stranger } = await loadFixture(deployOnRampExternalAssetProvider);
+            const custodianBefore = await onRamp.custodianWallet();
+            await expect(onRamp.updateCustodianWallet(stranger.address)).revertedWithCustomError(
+                onRamp,
+                'CustodianWalletUpdateNotSupported',
+            );
+            expect(await onRamp.custodianWallet()).to.equal(custodianBefore);
+        });
+
+        it('reverts for a non-admin caller (unconditional, before any role check)', async function () {
+            const { onRamp, stranger } = await loadFixture(deployOnRampExternalAssetProvider);
+            await expect(
+                onRamp.connect(stranger).updateCustodianWallet(stranger.address),
+            ).revertedWithCustomError(onRamp, 'CustodianWalletUpdateNotSupported');
+        });
+    });
+
     describe('updateBridgeParams (bridge mode disabled)', function () {
         it('reverts for the admin: bridge mode is incompatible with the same-chain provider', async function () {
             const { onRamp, groveBasinMock } = await loadFixture(deployOnRampExternalAssetProvider);

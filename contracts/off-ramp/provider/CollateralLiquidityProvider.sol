@@ -150,6 +150,18 @@ contract CollateralLiquidityProvider is ICollateralLiquidityProvider, BaseContra
     }
 
     /**
+     * @notice Sets the wallet that receives the redeemed digital assets.
+     * @param _recipient New recipient wallet.
+     */
+    function setRecipient(address _recipient) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (_recipient == address(0)) {
+            revert NonZeroAddressError();
+        }
+        emit RecipientUpdated(recipient, _recipient);
+        recipient = _recipient;
+    }
+
+    /**
      * @notice Returns the currently available liquidity.
      * @return Available liquidity amount.
      */

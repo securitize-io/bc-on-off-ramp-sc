@@ -149,6 +149,96 @@ describe('Securitize Redemption Protocol Unit Tests', function () {
             });
         });
 
+        describe('Set Recipient', function () {
+            it('Should update the collateral provider recipient and emit RecipientUpdated', async function () {
+                const [, , newRecipient] = await hre.ethers.getSigners();
+                const { liquidityProvider } = await loadFixture(deployRedemptionProtocol);
+                const oldRecipient = await liquidityProvider.recipient();
+                await expect(liquidityProvider.setRecipient(newRecipient.address))
+                    .to.emit(liquidityProvider, 'RecipientUpdated')
+                    .withArgs(oldRecipient, newRecipient.address);
+                expect(await liquidityProvider.recipient()).to.equal(newRecipient.address);
+            });
+
+            it('Should fail when setting a zero address recipient on the collateral provider', async function () {
+                const { liquidityProvider } = await loadFixture(deployRedemptionProtocol);
+                await expect(liquidityProvider.setRecipient(hre.ethers.ZeroAddress)).revertedWithCustomError(
+                    liquidityProvider,
+                    'NonZeroAddressError',
+                );
+            });
+
+            it('Should fail when a non-admin sets the collateral provider recipient', async function () {
+                const [, , stranger] = await hre.ethers.getSigners();
+                const { liquidityProvider } = await loadFixture(deployRedemptionProtocol);
+                await expect(
+                    liquidityProvider.connect(stranger).setRecipient(stranger.address),
+                ).revertedWithCustomError(liquidityProvider, 'AccessControlUnauthorizedAccount');
+            });
+
+            it('Should send redeemed assets to the new collateral provider recipient', async function () {
+                const [securitizeWallet, investor, newRecipient] = await hre.ethers.getSigners();
+                const {
+                    liquidityProvider,
+                    redemption,
+                    dsTokenMock,
+                    dsTokenCollateralMock,
+                    usdcMock,
+                    externalRedemptionContractMock,
+                } = await loadFixture(deployRedemptionProtocol);
+                await liquidityProvider.setRecipient(newRecipient.address);
+                await dsTokenMock.mint(investor, ASSET_AMOUNT);
+                // fund the collateral path: liquidity on the external off-ramp, collateral on the treasury wallet
+                const collateralToRedeem = (ASSET_AMOUNT * FIXED_RATE) / 10n ** (await dsTokenMock.decimals());
+                await usdcMock.mint(await externalRedemptionContractMock.getAddress(), collateralToRedeem);
+                await dsTokenCollateralMock.mint(securitizeWallet, COLLATERAL_TREASURY);
+                await dsTokenCollateralMock.approve(liquidityProvider, collateralToRedeem);
+                await dsTokenMock.connect(investor).approve(await redemption.getAddress(), ASSET_AMOUNT);
+                await redemption.connect(investor).redeem(ASSET_AMOUNT, MIN_OUTPUT_AMOUNT);
+                expect(await dsTokenMock.balanceOf(newRecipient.address)).to.equal(ASSET_AMOUNT);
+            });
+
+            const deployAllowanceProvider = async () => {
+                const [securitizeWallet, , recipientWallet] = await hre.ethers.getSigners();
+                const { usdcMock, redemption } = await loadFixture(deployRedemptionProtocol);
+                const Factory = await hre.ethers.getContractFactory('AllowanceLiquidityProvider');
+                const proxy = await hre.upgrades.deployProxy(Factory, [
+                    await usdcMock.getAddress(),
+                    recipientWallet.address,
+                    await redemption.getAddress(),
+                    securitizeWallet.address,
+                ]);
+                const provider = await hre.ethers.getContractAt('AllowanceLiquidityProvider', await proxy.getAddress());
+                return { provider, recipientWallet };
+            };
+
+            it('Should update the allowance provider recipient and emit RecipientUpdated', async function () {
+                const [, , , newRecipient] = await hre.ethers.getSigners();
+                const { provider, recipientWallet } = await deployAllowanceProvider();
+                await expect(provider.setRecipient(newRecipient.address))
+                    .to.emit(provider, 'RecipientUpdated')
+                    .withArgs(recipientWallet.address, newRecipient.address);
+                expect(await provider.recipient()).to.equal(newRecipient.address);
+            });
+
+            it('Should fail when setting a zero address recipient on the allowance provider', async function () {
+                const { provider } = await deployAllowanceProvider();
+                await expect(provider.setRecipient(hre.ethers.ZeroAddress)).revertedWithCustomError(
+                    provider,
+                    'NonZeroAddressError',
+                );
+            });
+
+            it('Should fail when a non-admin sets the allowance provider recipient', async function () {
+                const [, , , stranger] = await hre.ethers.getSigners();
+                const { provider } = await deployAllowanceProvider();
+                await expect(provider.connect(stranger).setRecipient(stranger.address)).revertedWithCustomError(
+                    provider,
+                    'AccessControlUnauthorizedAccount',
+                );
+            });
+        });
+
         describe('Set Collateral Provider', function () {
             it('Should update a new nav provider rate and emit events', async function () {
                 const [_, collateralAddress] = await hre.ethers.getSigners();
