@@ -113,6 +113,11 @@ interface IBaseOnRamp is IOnOffRamp {
     /**
      * @notice Update bridge configuration
      * @dev chain Id is not EVM chain id, please refer to https://wormhole.com/docs/build/reference/chain-ids/
+     *
+     *      Limitation in bridge mode: the whole net liquidity of a subscription is sent in a single CCTP message.
+     *      Circle caps the amount one message can burn (`burnLimitsPerMessage` of the CCTP TokenMinter, set per
+     *      chain and changeable by Circle). A subscription whose net liquidity is above that cap reverts and has
+     *      to be split into several subscriptions. The on-ramp does not check the cap itself.
      * @param _chainId new chain id
      * @param _bridge new bridge address
      */
