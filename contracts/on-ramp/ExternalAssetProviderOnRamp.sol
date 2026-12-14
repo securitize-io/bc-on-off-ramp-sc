@@ -135,8 +135,12 @@ contract ExternalAssetProviderOnRamp is SecuritizeOnRamp {
      *      forwards the net cross-chain, so the provider would revert every subscription with
      *      {ExternalAssetProvider.InsufficientLiquidityToSwap}. Rather than let an admin brick the
      *      ramp through a valid-looking configuration, this leaf on-ramp rejects the call outright.
-     *      Bridge mode therefore stays permanently off (its default), and the base parameters are
-     *      never mutated. Parameters are intentionally unused.
+     *      On a fresh deployment bridge mode therefore stays off (its default), since this override
+     *      blocks every new write to the base parameters. It does not clear existing values: a proxy
+     *      upgraded in place from an implementation that exposed the inherited setter keeps any bridge
+     *      parameters it already had, {BaseOnRamp._executeLiquidityTransfer} still bridges with them,
+     *      and they can only be cleared through another upgrade. Check that `bridgeChainId` and
+     *      `USDCBridge` are zero before such an upgrade. Parameters are intentionally unused.
      */
     function updateBridgeParams(uint16, address) external pure override(BaseOnRamp, IBaseOnRamp) {
         revert BridgeModeNotSupported();

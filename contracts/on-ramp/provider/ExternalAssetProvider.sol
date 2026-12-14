@@ -60,10 +60,14 @@ import {IPSMAdapter} from "../../off-ramp/third-party-contracts/IPSMAdapter.sol"
  *         Basin fee plus a margin (see {BaseExternalProvider.rateTolerance}); otherwise a Grove Basin
  *         fee near the band reverts legitimate subscriptions with {MinRateDivergenceError}. NAV math
  *         is computed internally from {navProvider} (which must match the on-ramp's
- *         NAV provider); the provider never calls back into the on-ramp. Because the reference is a
- *         local copy, it is admin-rotatable via {updateNavProvider} and MUST be rotated together with
- *         the on-ramp's {SecuritizeOnRamp.updateNavProvider}: a divergence would price the band cross-check
- *         off a stale NAV and revert every subscription until realigned (no UUPS upgrade required).
+ *         NAV provider); the only call back into the on-ramp is the {twoStepTransfer} read of the
+ *         {onlyTwoStepTransfer} guard. Because the reference is a local copy, it is admin-rotatable
+ *         via {updateNavProvider} and MUST be rotated together with the on-ramp's
+ *         {SecuritizeOnRamp.updateNavProvider}. Nothing on-chain compares the two: a divergence prices
+ *         the band cross-check off a stale NAV. Subscriptions revert only when the Grove Basin quote
+ *         falls outside the band around that stale NAV; while the quote stays inside it they succeed
+ *         at a price that can differ from the on-ramp's NAV by up to the gap between the two NAV
+ *         providers plus {rateTolerance}. Realigning needs no UUPS upgrade.
  *
  *         The shared Grove Basin handle, referral code and tolerance live in
  *         {BaseExternalProvider}. Token wiring mirrors the off-ramp: {liquidityToken} is

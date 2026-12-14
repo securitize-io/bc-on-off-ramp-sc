@@ -169,10 +169,10 @@ interface IExternalProvider is Errors {
      *      NAV exactly (zero trust); {TOLERANCE_DENOMINATOR} (100%) skips the divergence check
      *      entirely (full trust); any value in between enforces a symmetric tolerance band.
      *
-     *      Note: because Grove Basin swaps carry fees and rounding, the preview practically never
-     *      equals the NAV to the wei. Setting `0` therefore reverts almost every swap and acts as a
-     *      de-facto kill switch for the external provider — use it to disable Grove Basin sourcing,
-     *      not as a "tight band" (the smallest meaningful band is `1`).
+     *      Note: `0` requires strict equality, so a venue with fees or rounding reverts, but it is
+     *      not a kill switch: a venue that quotes exactly at the NAV (for example a 1:1 pegged adapter
+     *      with no fee while the NAV is at par) still passes. Use `pause()` on the provider to disable
+     *      external sourcing; `0` is not a "tight band" either (the smallest meaningful band is `1`).
      * @param _rateTolerance New tolerance in units of {TOLERANCE_DENOMINATOR} (1_000 = 1%).
      */
     function setRateTolerance(uint256 _rateTolerance) external;
