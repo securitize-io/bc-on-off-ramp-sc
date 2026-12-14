@@ -53,6 +53,21 @@ interface ISecuritizeOnRamp is IBaseOnRamp {
     error InvalidFunctionSelectorError();
 
     /**
+     * @dev Thrown when the investor id inside the subscribe data differs from the signed senderInvestor
+     */
+    error InvestorIdMismatchError();
+
+    /**
+     * @dev Thrown when an investor nonce is advanced to a value that is not greater than the current one
+     */
+    error InvalidNonceError();
+
+    /**
+     * @dev Thrown when the caller is neither a ramp admin nor a DS ISSUER or EXCHANGE
+     */
+    error UnauthorizedNonceAdvanceError();
+
+    /**
      * @dev Tx type - EIP712
      */
     struct ExecutePreApprovedTransaction {
@@ -61,6 +76,15 @@ interface ISecuritizeOnRamp is IBaseOnRamp {
         bytes data;
         uint256 nonce;
     }
+
+    /**
+     * @dev Emitted when an investor nonce is advanced without executing a pre-approved transaction
+     * @param investorId investor (blockchainId)
+     * @param oldNonce nonce before the call
+     * @param newNonce nonce after the call
+     * @param caller account that advanced the nonce
+     */
+    event InvestorNonceAdvanced(string investorId, uint256 oldNonce, uint256 newNonce, address indexed caller);
 
     /**
      * @dev Emitted for a new subscription agreement
@@ -104,6 +128,20 @@ interface ISecuritizeOnRamp is IBaseOnRamp {
 
     /**
      * @dev Validates off-chain EIP-712 message signature and executes encoded transaction data.
+     *
+     *      Lifetime of a signed payload:
+     *        - It is valid until `_blockLimit` (inside the signed subscribe data), until the nonce of
+     *          `senderInvestor` changes, or until the signer loses its DS trust role, whichever comes first.
+     *        - The investor nonce changes when a payload for that investor executes or when
+     *          {advanceInvestorNonce} is called.
+     *        - The Securitize signing backend always signs with the nonce read from the contract at signing
+     *          time and never with a future nonce. All payloads pending for one investor therefore share the
+     *          same nonce: executing one of them invalidates the others, and a payload that can no longer
+     *          execute does not block later ones.
+     *        - A payload writes the signed country and attributes into the DS registry. To make a registry
+     *          revocation hold against payloads signed before it, call {advanceInvestorNonce} for the investor.
+     *
+     *      The investor id encoded in the subscribe data must be equal to `senderInvestor`.
      * @param signature - eip712 signature
      * @param txData - tx data
      */
@@ -111,6 +149,15 @@ interface ISecuritizeOnRamp is IBaseOnRamp {
         bytes memory signature,
         ExecutePreApprovedTransaction calldata txData
     ) external;
+
+    /**
+     * @dev Advances the nonce of an investor, invalidating every pre-approved transaction signed for that
+     *      investor with a lower nonce. It can be called while the on-ramp is paused.
+     *      Callable by a ramp DEFAULT_ADMIN_ROLE or by a DS ISSUER or EXCHANGE (the roles that sign payloads).
+     * @param _investorId investor (blockchainId)
+     * @param _newNonce new nonce, strictly greater than the current one
+     */
+    function advanceInvestorNonce(string calldata _investorId, uint256 _newNonce) external;
 
     /**
      * @dev Returns nonce per investor
