@@ -103,7 +103,10 @@ interface ISecuritizeOnRamp is IBaseOnRamp {
      * @param _investorAttributeExpirations expiration values.
      * @param _minOutAmount minimum amount of DSTokens that are acceptable in return
      * @param _liquidityAmount send to custodian wallet
-     * @param _blockLimit max block number when pre-approved transaction does not work anymore
+     * @param _blockLimit last block at which the pre-approved transaction can still execute. It is compared with the
+     *        EVM `block.number` of the chain the on-ramp is deployed on, so the signer must derive it from that value.
+     *        On some L2s `block.number` is the parent chain block number and not the block height reported by the
+     *        RPC; there the signer must use the EVM value.
      * @param _agreementHash hash of PDF document created before starting swap operation.
      */
     function subscribe(
