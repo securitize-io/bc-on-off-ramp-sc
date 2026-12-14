@@ -71,7 +71,8 @@ abstract contract BaseOffRamp is IBaseOffRamp, BaseOnOffRamp {
      * @dev Internal initializer shared by off-ramp implementations.
      * @param _asset Address of the DS asset token.
      * @param _feeManager Fee manager address.
-     * @param _assetBurn Whether redeemed asset is burned.
+     * @param _assetBurn Whether redeemed asset is burned. When true, the liquidity provider recipient must be
+     *        a registered investor wallet, not a platform wallet (see {RedemptionManager.executeSingleStepRedemption}).
      */
     function __BaseOffRamp_init(
         address _asset,
